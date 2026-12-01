@@ -91,6 +91,8 @@ export function createGLRenderer(canvas: OffscreenCanvas, n: number): CellRender
     depth: false,
     stencil: false,
     powerPreference: 'high-performance',
+    // 导出 GIF 时要在绘制之后 readPixels，必须保留绘制缓冲
+    preserveDrawingBuffer: true,
   }) as WebGL2RenderingContext | null;
   if (!gl) return null;
   try {
@@ -240,6 +242,20 @@ class GLRenderer implements CellRenderer {
 
   debugInfo(): string {
     return `err=${this.gl.getError()} R=${this.R}`;
+  }
+
+  /** 读回上一帧的像素（GL 的原点在左下，这里翻成自上而下） */
+  snapshot(): Uint8ClampedArray | null {
+    const { gl, R } = this;
+    const raw = new Uint8Array(R * R * 4);
+    gl.readPixels(0, 0, R, R, gl.RGBA, gl.UNSIGNED_BYTE, raw);
+    if (gl.getError() !== 0) return null;
+    const flip = new Uint8ClampedArray(R * R * 4);
+    const row = R * 4;
+    for (let y = 0; y < R; y++) {
+      flip.set(raw.subarray((R - 1 - y) * row, (R - y) * row), y * row);
+    }
+    return flip;
   }
 }
 

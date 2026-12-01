@@ -7,6 +7,7 @@ import { Physics } from './physics';
 import { VoronoiRenderer, type CellRenderer } from './render';
 import { createGLRenderer } from './renderGL';
 import { StaticRunner, makeCoarseGrid, DEFAULT_RUNNER } from './solve';
+import { GIFEncoder, quantize, applyPalette } from 'gifenc';
 
 export type Mode = 'static' | 'draw';
 
@@ -138,6 +139,74 @@ export class Engine {
     this.physics.boost = 1;
     if (on) this.physics.resetAge();
     this.needsRender = true;
+  }
+
+  /**
+   * 导出「播放变换」的循环 GIF：原图 → 底图 → 原图。
+   * 逐帧推进物理世界（不依赖真实帧率），所以导出结果稳定、可循环。
+   */
+  async captureGif(
+    opts: { fps: number; size: number; secondsPerPhase: number },
+    onProgress: (pct: number) => void,
+  ): Promise<Blob> {
+    const fps = Math.max(6, Math.min(30, Math.round(opts.fps)));
+    const size = Math.max(120, Math.min(this.R, Math.round(opts.size)));
+    const perPhase = Math.max(6, Math.round(fps * opts.secondsPerPhase));
+    const steps = Math.max(1, Math.round(60 / fps));
+    const total = perPhase * 2;
+
+    const full = new OffscreenCanvas(this.R, this.R);
+    const fctx = full.getContext('2d')!;
+    const small = new OffscreenCanvas(size, size);
+    const sctx = small.getContext('2d', { willReadFrequently: true })!;
+    const frame = new ImageData(this.R, this.R);
+
+    // 抖动是给「静止画面」用的，录进 GIF 会变成噪点
+    const jitter = this.physics.jitter;
+    this.physics.jitter = 0;
+    this.physics.reset();
+    this.physics.resetAge();
+
+    const gif = GIFEncoder();
+    const delay = Math.round(1000 / fps);
+    let palette: number[][] | null = null;
+    let tick = 0;
+    try {
+      for (let f = 0; f < total; f++) {
+        if (f === perPhase) this.physics.resetAge(); // 回程重新缓入
+        const towardTarget = f < perPhase;
+        for (let s = 0; s < steps; s++) {
+          if (towardTarget) this.physics.setTargets(this.solver.pos, tick * 6);
+          else this.physics.setIdentityTargets(tick * 6);
+          this.physics.update();
+          tick++;
+        }
+        this.renderer.render(this.physics.px, this.physics.py, this.cellColors);
+        const rgba = this.renderer.snapshot?.();
+        if (!rgba) throw new Error('这个浏览器读不回画面像素，无法导出 GIF');
+
+        frame.data.set(rgba);
+        fctx.putImageData(frame, 0, 0);
+        sctx.drawImage(full, 0, 0, size, size);
+        const scaled = sctx.getImageData(0, 0, size, size);
+        // 底图只是同一批像素的重新排列，颜色直方图几乎一样 ——
+        // 所以全局只用一张调色板：快很多，文件也小很多。
+        if (!palette) palette = quantize(scaled.data, 128);
+        const index = applyPalette(scaled.data, palette);
+        gif.writeFrame(index, size, size, { palette, delay, repeat: f === 0 ? 0 : undefined });
+        onProgress((f + 1) / total);
+        // 让出事件循环，进度和 UI 才能跟得上
+        if (f % 4 === 3) await new Promise((r) => setTimeout(r, 0));
+      }
+      gif.finish();
+    } finally {
+      this.physics.jitter = jitter;
+      // 回到「分配结果」，让画面自己弹回去
+      this.physics.setTargets(this.solver.pos, 0);
+      this.needsRender = true;
+    }
+    const bytes = gif.bytes();
+    return new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], { type: 'image/gif' });
   }
 
   /** 画板：把 src 换成另一张图（空画布 / 底图） */

@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Voronoi 渲染（CPU 版，用于没有 WebGL2 的环境）。
  * 对应 obamify 的 seed / jfa / shade 三个 shader。
  *
@@ -11,6 +11,8 @@
 
 export type CellRenderer = {
   render(px: Float32Array, py: Float32Array, colors: Int32Array): void;
+  /** 取上一帧的 RGBA 像素（导出 GIF 用）；拿不到就返回 null */
+  snapshot?(): Uint8ClampedArray | null;
   /** 可选：调试信息（当前是用 GPU 还是 CPU） */
   debugInfo?(): string;
 };
@@ -147,6 +149,11 @@ export class VoronoiRenderer implements CellRenderer {
       }
     }
     this.ctx.putImageData(this.img, 0, 0);
+  }
+
+  /** 上一帧的 RGBA（ImageData 本来就是自上而下，直接给） */
+  snapshot(): Uint8ClampedArray {
+    return this.img.data;
   }
 }
 

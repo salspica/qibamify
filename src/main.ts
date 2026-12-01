@@ -33,8 +33,11 @@ class StageWorker {
   private worker: Worker | null = null;
   private nextId = 1;
   private pending = new Map<number, (blob: Blob) => void>();
+  private gifResolve: ((blob: Blob) => void) | null = null;
+  private gifReject: ((err: Error) => void) | null = null;
   onStats: ((s: FrameStats) => void) | null = null;
   onError: ((m: string) => void) | null = null;
+  onGifProgress: ((pct: number) => void) | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -48,8 +51,17 @@ class StageWorker {
       worker.onmessage = (ev: MessageEvent<FromWorker>) => {
         const msg = ev.data;
         if (msg.t === 'stats') this.onStats?.(msg.stats);
-        else if (msg.t === 'error') this.onError?.(msg.message);
-        else if (msg.t === 'png') {
+        else if (msg.t === 'error') {
+          this.onError?.(msg.message);
+          this.gifReject?.(new Error(msg.message));
+          this.gifResolve = null;
+          this.gifReject = null;
+        } else if (msg.t === 'gifProgress') this.onGifProgress?.(msg.pct);
+        else if (msg.t === 'gif') {
+          this.gifResolve?.(msg.blob);
+          this.gifResolve = null;
+          this.gifReject = null;
+        } else if (msg.t === 'png') {
           const cb = this.pending.get(msg.id);
           this.pending.delete(msg.id);
           cb?.(msg.blob);
@@ -89,6 +101,15 @@ class StageWorker {
       this.send({ t: 'export', id, scale });
     });
   }
+
+  /** 导出「播放变换」的循环 GIF */
+  exportGif(opts: { fps: number; size: number; secondsPerPhase: number }): Promise<Blob> {
+    return new Promise((resolve, reject) => {
+      this.gifResolve = resolve;
+      this.gifReject = reject;
+      this.send({ t: 'gif', ...opts });
+    });
+  }
 }
 
 /* ------------------------------------------------------------------ state */
@@ -113,6 +134,7 @@ const state = {
   target: null as { img: HTMLImageElement; weights: HTMLImageElement | null } | null,
   prox: PROXIMITY,
   solving: false,
+  exporting: false,
   solvedOnce: false,
   playing: false,
   uploadWorker: null as StageWorker | null,
@@ -251,10 +273,10 @@ function syncMenu(): void {
   if (play) play.textContent = state.playing ? '暂停变换' : '播放变换';
   const swap = document.getElementById('mi-swap');
   if (swap) swap.textContent = state.swapped ? '换回默认底图' : '互换底图 ⇄ 示例图';
-  const busy = state.solving;
+  const busy = state.solving || state.exporting;
   document.querySelectorAll<HTMLButtonElement>('.menu-item').forEach((b) => {
     const act = b.dataset.act;
-    if (act === 'play' || act === 'reroll' || act === 'download' || act === 'swap') {
+    if (act === 'play' || act === 'reroll' || act === 'download' || act === 'swap' || act === 'gif') {
       b.disabled = !state.solvedOnce || busy;
     }
     if (act === 'draw' && state.view === 'draw') b.textContent = '返回图片';
@@ -307,6 +329,33 @@ async function download(): Promise<void> {
   if (!worker) return;
   const blob = await worker.exportPng(8);
   downloadBlob(blob, 'qibamify.png');
+}
+
+/** 导出循环 GIF：原图 → 底图 → 原图，一直循环 */
+async function exportGif(): Promise<void> {
+  const worker = state.view === 'draw' ? state.drawWorker : state.uploadWorker;
+  if (!worker || state.exporting) return;
+  state.exporting = true;
+  syncMenu();
+  setStatus('正在录制 GIF… 0%');
+  setProgress(0);
+  worker.onGifProgress = (p) => {
+    setStatus(`正在录制 GIF… ${Math.round(p * 100)}%`);
+    setProgress(p * 100);
+  };
+  try {
+    const blob = await worker.exportGif({ fps: 12, size: 360, secondsPerPhase: 2.5 });
+    downloadBlob(blob, 'qibamify.gif');
+    toast(`GIF 已导出：${(blob.size / 1024 / 1024).toFixed(2)} MB，可循环播放`);
+  } catch (err) {
+    toast(`GIF 导出失败：${(err as Error).message}`);
+  } finally {
+    state.exporting = false;
+    worker.onGifProgress = null;
+    setStatus('', true);
+    setProgress(100, true);
+    syncMenu();
+  }
 }
 
 /* ------------------------------------------------------------------ draw */
@@ -494,6 +543,9 @@ async function boot(): Promise<void> {
           break;
         case 'download':
           void download();
+          break;
+        case 'gif':
+          void exportGif();
           break;
         case 'play': {
           state.playing = !state.playing;

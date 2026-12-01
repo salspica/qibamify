@@ -33,6 +33,7 @@ export type ToWorker =
     }
   | { t: 'clear'; kind: 'blank' | 'target' }
   | { t: 'export'; id: number; scale: number }
+  | { t: 'gif'; fps: number; size: number; secondsPerPhase: number }
   | { t: 'budget'; ms: number }
   | { t: 'play'; on: boolean }
   | { t: 'wake' }
@@ -43,6 +44,8 @@ export type FromWorker =
   | { t: 'ready' }
   | { t: 'stats'; stats: FrameStats }
   | { t: 'png'; id: number; blob: Blob }
+  | { t: 'gifProgress'; pct: number }
+  | { t: 'gif'; blob: Blob }
   | { t: 'error'; message: string };
 
 

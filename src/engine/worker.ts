@@ -47,6 +47,21 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
         post({ t: 'png', id: msg.id, blob });
         break;
       }
+      case 'gif': {
+        if (!engine) break;
+        // 录制期间停掉实时循环，逐帧推进才有稳定的时间线
+        running = false;
+        try {
+          const blob = await engine.captureGif(
+            { fps: msg.fps, size: msg.size, secondsPerPhase: msg.secondsPerPhase },
+            (pct) => post({ t: 'gifProgress', pct }),
+          );
+          post({ t: 'gif', blob });
+        } finally {
+          wake();
+        }
+        break;
+      }
       case 'play':
         engine?.setPlaying(msg.on);
         wake();
