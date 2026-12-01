@@ -29,6 +29,42 @@ npm run preview    # 本地预览构建产物
 
 ---
 
+## 部署到别的服务器
+
+产物是纯静态文件，没有后端、没有数据库、没有 API key。
+
+```bash
+git clone https://github.com/salspica/qibamify.git
+cd qibamify
+npm ci
+npm run build          # 产出 dist/
+# 然后把 dist/ 整个目录丢给任意静态服务器
+```
+
+nginx 最小配置：
+
+```nginx
+server {
+  listen 80;
+  server_name your.domain;
+  root /var/www/qibamify/dist;
+  index index.html;
+  location / {
+    try_files $uri $uri/ /index.html;
+  }
+}
+```
+
+几点说明：
+
+- 单页应用，但**没有前端路由**，`try_files` 那一行只是兜底，不加也能跑。
+- `dist/` 里没有任何运行时依赖，`node_modules` 不需要上传。
+- 想验证是不是 GPU 路径：页面能正常播放形变即可；加 `?nogl=1` 会强制退回 CPU 渲染（调试用）。
+- 不需要 CDN、不需要跨域配置；如果把 `dist/` 放在子路径下（如 `/qibamify/`），
+  把 `vite.config.ts` 里的 `base` 改成 `'/qibamify/'` 再构建。
+
+---
+
 ## 换底图 / 换示例图
 
 底图固定为 `public/assets/target.png`，重要性蒙版是同目录的 `target-weights.png`
