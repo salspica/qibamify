@@ -1,0 +1,8 @@
+node_modules/
+dist/
+tests/.tmp/
+tests/.shots/
+tests/.official/
+*.log
+.DS_Store
+.vite/

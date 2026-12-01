@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>QIBAMIFY — 把任何图片变成那张底图</title>
+    <meta name="description" content="把你的图片切成 16384 块，重新排成一幅指定的底图。" />
+    <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark">Q</span>
+        <span class="brand-name">QIBAMIFY</span>
+      </div>
+      <div class="topbar-right">
+        <span class="status" id="status">正在七巴马化…</span>
+        <button class="icon-btn" id="btn-menu" aria-label="菜单" aria-expanded="false">
+          <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+            <path d="M2 4.5h14M2 9h14M2 13.5h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+
+      <nav class="menu" id="menu" hidden>
+        <button class="menu-item" data-act="pick">换一张图</button>
+        <button class="menu-item" data-act="sample">回到示例图</button>
+        <button class="menu-item" data-act="download">下载 PNG</button>
+        <div class="menu-sep"></div>
+        <button class="menu-item" data-act="play" id="mi-play">播放变换</button>
+        <button class="menu-item" data-act="reverse">反向</button>
+        <button class="menu-item" data-act="reroll">七巴马化</button>
+        <div class="menu-sep"></div>
+        <button class="menu-item" data-act="draw">在线画板</button>
+        <button class="menu-item" data-act="about">它是怎么工作的</button>
+      </nav>
+    </header>
+
+    <div class="progress" aria-hidden="true"><div class="progress-bar" id="progress-bar"></div></div>
+
+    <main class="stage-area">
+      <!-- 图片 → 底图 -->
+      <section class="view active" id="view-upload">
+        <div class="stage-wrap">
+          <canvas id="stage-upload"></canvas>
+          <div class="stage-hint" id="upload-hint">把图片拖进来</div>
+        </div>
+      </section>
+
+      <!-- 在线画板 -->
+      <section class="view" id="view-draw">
+        <div class="stage-wrap">
+          <div class="draw-ghost" id="draw-ghost"></div>
+          <canvas id="stage-draw"></canvas>
+          <div class="brush-cursor" id="brush-cursor"></div>
+        </div>
+        <div class="draw-bar">
+          <button class="swatch active" data-color="#151515" style="--c: #151515"></button>
+          <button class="swatch" data-color="#ffffff" style="--c: #ffffff"></button>
+          <button class="swatch" data-color="#c98a5a" style="--c: #c98a5a"></button>
+          <button class="swatch" data-color="#e2413a" style="--c: #e2413a"></button>
+          <button class="swatch" data-color="#2f7de1" style="--c: #2f7de1"></button>
+          <button class="swatch" data-color="#4fbe6a" style="--c: #4fbe6a"></button>
+          <button class="swatch" data-color="#f2c53d" style="--c: #f2c53d"></button>
+          <input class="brush-size" id="brush" type="range" min="10" max="52" value="26" aria-label="笔刷大小" />
+          <button class="bar-btn" id="btn-undo">撤销</button>
+          <button class="bar-btn" id="btn-reset">清空</button>
+        </div>
+      </section>
+
+      <!-- 原理 -->
+      <section class="view about" id="view-about">
+        <article class="about-inner">
+          <h1>它是怎么工作的</h1>
+          <p class="lead">
+            这不是滤镜，也不是把底图叠在你的图上。它把你的图切成 16384 块，然后像洗牌一样重新排列这些块，
+            让它们落在最容易拼出底图的位置上。
+          </p>
+
+          <h2>01 · 一次 16384 × 16384 的匹配</h2>
+          <p>
+            源图和底图都被切成 128 × 128 的方格。每个源方格是一块「原料」，每个底图方格是一个「坑位」。
+            我们需要一个一一对应关系，用这个代价衡量：
+          </p>
+          <pre class="formula">cost(坑位, 原料) = 颜色差² × 重要度 + (距离² × 接近度)²</pre>
+          <ul>
+            <li><b>颜色差²</b>：原料的 RGB 和坑位目标的 RGB 的距离。</li>
+            <li><b>重要度</b>：底图自带的一张蒙版——主体是 255，背景接近 0。</li>
+            <li><b>距离²</b>：原料原本的位置到坑位的距离，让像素倾向于就近搬家。</li>
+            <li><b>四次方</b>：距离项被平方了一次，所以搬 2 格的代价是 1 格的 16 倍。</li>
+          </ul>
+
+          <h2>02 · 解法：随机交换 + 退火</h2>
+          <p>
+            精确求解要用匈牙利算法，n=128 时算不完。所以实际做法很土但有效：随机挑两个坑位交换里面的原料，
+            代价下降就接受，不降就丢掉；每过一代把「交换半径」缩小一点。
+            先在 32 × 32 的粗网格上定全局布局，再在 128 × 128 上细化。
+          </p>
+
+          <h2>03 · 动画：让像素自己飞过去</h2>
+          <p>
+            画面里每个像素是一块会飞的「细胞」，用弹簧 + 阻尼追自己的目标格子，
+            同时互相排斥、速度对齐——所以看起来像液体。收尾时会降温，让它们真正落进格子。
+          </p>
+
+          <p class="credit">
+            算法来自
+            <a href="https://github.com/Spu7Nix/obamify" target="_blank" rel="noreferrer">Spu7Nix/obamify</a>
+            （MIT）。这个页面是浏览器重写版：求解器、流体动画、Voronoi 渲染全部跑在 Web Worker 里。
+          </p>
+        </article>
+      </section>
+    </main>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
