@@ -54,6 +54,17 @@ await page.setInputFiles('input[type=file]', join(here, '..', 'public', 'samples
 await waitDone();
 await page.screenshot({ path: shots('q-05-uploaded.png') });
 
+// 一键互换底图/示例图
+await menu('swap');
+await waitDone();
+await sleep(600);
+await page.screenshot({ path: shots('q-06-swapped.png') });
+console.log('swap label:', await page.textContent('#mi-swap'));
+await menu('swap');
+await waitDone();
+await sleep(400);
+console.log('swap back label:', await page.textContent('#mi-swap'));
+
 // 下载
 const dl = page.waitForEvent('download');
 await menu('download');

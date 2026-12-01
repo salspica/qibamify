@@ -13,8 +13,9 @@ import type { FromWorker, InitPayload, ToWorker } from './engine/protocol';
 /** 固定的底图（QIBAMIFY 的招牌图）与它的人像蒙版 */
 const TARGET_URL = '/assets/target.png';
 const TARGET_WEIGHTS = '/assets/target-weights.png';
-/** 唯一的一张示例图 */
+/** 唯一的一张示例图（互换角色时它也可以当底图） */
 const DEMO_URL = '/samples/demo.png';
+const DEMO_WEIGHTS = '/samples/demo-weights.png';
 
 /** 分辨率与接近度都写死，界面上不再提供 */
 const GRID = 128;
@@ -106,6 +107,7 @@ interface PaintOp {
 
 const state = {
   view: 'upload' as 'upload' | 'draw' | 'about',
+  swapped: false,
   source: null as HTMLImageElement | null,
   sourceName: '',
   target: null as { img: HTMLImageElement; weights: HTMLImageElement | null } | null,
@@ -167,14 +169,23 @@ function setView(name: typeof state.view): void {
 }
 
 /* ------------------------------------------------------------------ target */
+/** 当前「底图 / 示例图」的一对角色（互换功能会交换它们） */
+function roles(): { target: string; weights: string; demo: string; demoWeights: string } {
+  return state.swapped
+    ? { target: DEMO_URL, weights: DEMO_WEIGHTS, demo: TARGET_URL, demoWeights: TARGET_WEIGHTS }
+    : { target: TARGET_URL, weights: TARGET_WEIGHTS, demo: DEMO_URL, demoWeights: DEMO_WEIGHTS };
+}
+
 async function loadTarget(): Promise<void> {
+  const r = roles();
   const [img, weights] = await Promise.all([
-    loadImageFromUrl(TARGET_URL),
-    loadImageFromUrl(TARGET_WEIGHTS).catch(() => null),
+    loadImageFromUrl(r.target),
+    loadImageFromUrl(r.weights).catch(() => null),
   ]);
   state.target = { img, weights };
   const ghost = document.getElementById('draw-ghost');
-  if (ghost) ghost.style.backgroundImage = `url("${TARGET_URL}")`;
+  if (ghost) ghost.style.backgroundImage = `url("${r.target}")`;
+  syncMenu();
 }
 
 /* ------------------------------------------------------------------ upload */
@@ -238,10 +249,12 @@ function onUploadStats(s: FrameStats): void {
 function syncMenu(): void {
   const play = document.getElementById('mi-play');
   if (play) play.textContent = state.playing ? '暂停变换' : '播放变换';
+  const swap = document.getElementById('mi-swap');
+  if (swap) swap.textContent = state.swapped ? '换回默认底图' : '互换底图 ⇄ 示例图';
   const busy = state.solving;
   document.querySelectorAll<HTMLButtonElement>('.menu-item').forEach((b) => {
     const act = b.dataset.act;
-    if (act === 'play' || act === 'reverse' || act === 'reroll' || act === 'download') {
+    if (act === 'play' || act === 'reroll' || act === 'download' || act === 'swap') {
       b.disabled = !state.solvedOnce || busy;
     }
     if (act === 'draw' && state.view === 'draw') b.textContent = '返回图片';
@@ -488,8 +501,8 @@ async function boot(): Promise<void> {
           syncMenu();
           break;
         }
-        case 'reverse':
-          state.uploadWorker?.send({ t: 'reverse' });
+        case 'swap':
+          void swapRoles();
           break;
         case 'reroll':
           void runUpload();
@@ -518,7 +531,7 @@ async function boot(): Promise<void> {
 
 async function useDemo(): Promise<void> {
   try {
-    const img = await loadImageFromUrl(DEMO_URL);
+    const img = await loadImageFromUrl(roles().demo);
     await setSource(img, '示例图');
     setView('upload');
     await runUpload();
@@ -526,6 +539,15 @@ async function useDemo(): Promise<void> {
   } catch (err) {
     toast((err as Error).message);
   }
+}
+
+/** 一键互换：底图 ⇄ 示例图，然后立刻用新示例图（= 旧底图）跑一遍 */
+async function swapRoles(): Promise<void> {
+  state.swapped = !state.swapped;
+  await loadTarget();
+  if (state.drawWorker) restartDraw();
+  await useDemo();
+  toast(state.swapped ? '已互换：底图 ⇄ 示例图' : '已换回默认底图');
 }
 
 void boot();

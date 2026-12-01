@@ -1,4 +1,4 @@
-﻿/// <reference lib="webworker" />
+/// <reference lib="webworker" />
 /**
  * Worker 入口：持有 OffscreenCanvas，跑 60fps 的
  *   [求解 -> 物理 -> 渲染] 循环，主线程只负责 UI 和输入。
@@ -49,10 +49,6 @@ self.onmessage = async (ev: MessageEvent<ToWorker>) => {
       }
       case 'play':
         engine?.setPlaying(msg.on);
-        wake();
-        break;
-      case 'reverse':
-        engine?.reversePlay();
         wake();
         break;
       case 'pause':

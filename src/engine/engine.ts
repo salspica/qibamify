@@ -140,14 +140,6 @@ export class Engine {
     this.needsRender = true;
   }
 
-  /** 立刻反向（对应官方的 reverse）。 */
-  reversePlay(): void {
-    this.playPhase = 1 - this.playPhase;
-    this.playTimer = 0;
-    this.physics.resetAge();
-    this.needsRender = true;
-  }
-
   /** 画板：把 src 换成另一张图（空画布 / 底图） */
   resetCanvas(kind: 'blank' | 'target'): void {
     const n2 = this.n * this.n;

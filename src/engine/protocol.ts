@@ -35,7 +35,6 @@ export type ToWorker =
   | { t: 'export'; id: number; scale: number }
   | { t: 'budget'; ms: number }
   | { t: 'play'; on: boolean }
-  | { t: 'reverse' }
   | { t: 'wake' }
   | { t: 'pause' }
   | { t: 'resume' };
